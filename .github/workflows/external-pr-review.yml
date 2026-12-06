@@ -34,6 +34,15 @@ name: External PR review (AI, advisory only)
 #  that turns out to be noisy in practice.
 #
 #  Requires repo secret ANTHROPIC_API_KEY (same secret issue-autopilot uses).
+#
+#  2026-12-06: every run since 2026-12-06 (and none since the last healthy
+#  skip on 2026-11-28) concluded startup_failure with zero jobs and no logs.
+#  The workflow file itself was unchanged since 2026-07-05. The floating
+#  @v1 tag on anthropics/claude-code-action is annotated and was retargeted
+#  to v1.0.296 on 2026-12-05. GitHub Actions can reject annotated-tag
+#  resolution at workflow load time, which matches this failure mode.
+#  Both actions are now SHA-pinned (the Claude pin matches the one already
+#  running green in chriswilliams-ai palette-curate / redteam-generate).
 
 on:
   pull_request_target:
@@ -52,12 +61,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/checkout@v7   # base `main` only -- never the PR's head/fork, see above
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1; base `main` only -- never the PR's head/fork, see above
 
       - name: Fetch PR diff as text (never checked out or executed)
         run: gh pr diff "$PR_NUMBER" --repo "${{ github.repository }}" > pr.diff
 
-      - uses: anthropics/claude-code-action@v1
+      - uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b  # v1.0.183, same pin as chriswilliams-ai
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_args: "--model claude-opus-4-8"
