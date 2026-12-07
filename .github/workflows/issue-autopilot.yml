@@ -28,8 +28,8 @@ jobs:
     if: github.event.label.name == 'autofix'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: anthropics/claude-code-action@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b  # v1.0.183, same pin as chriswilliams-ai
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_args: "--model claude-opus-4-8"
@@ -49,8 +49,8 @@ jobs:
     if: github.event.label.name == 'autofix-approved'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: anthropics/claude-code-action@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b  # v1.0.183, same pin as chriswilliams-ai
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_args: "--model claude-opus-4-8"
