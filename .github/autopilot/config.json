@@ -4,7 +4,8 @@
     "code quality review",
     "test (3.12)",
     "test (3.13)",
-    "audit"
+    "audit",
+    "ai review / verdict"
   ],
   "postMerge": []
 }
