@@ -21,7 +21,7 @@ if [ ! -s "$RUNNER_TEMP/changed.txt" ]; then
 else
   while IFS= read -r f; do
     case "$f" in
-      *.md|*.mdx|*.rst|LICENSE|LICENSE.*|COPYING|CHANGELOG|CHANGELOG.*|AUTHORS|NOTICE|docs/*) ;;
+      *.md|*.mdx|*.rst|LICENSE|COPYING|AUTHORS|NOTICE) ;;
       *) docs_only=false; break ;;
     esac
   done < "$RUNNER_TEMP/changed.txt"
