@@ -15,7 +15,7 @@ name: External PR review (AI, advisory only)
 #  the fork's head commit, an attacker's code executes with those secrets).
 #  This workflow avoids that entirely:
 #    - actions/checkout below takes NO `ref:` override, so it checks out the
-#      BASE repo's own `main` (pull_request_target's default checkout target)
+#      BASE commit (explicit `ref: base.sha`; formerly pull_request_target's default)
 #      -- the fork's changed files are NEVER materialized on this runner.
 #    - The PR's diff is fetched as TEXT ONLY, via `gh pr diff` (a read API
 #      call, not a checkout), then handed to the model as clearly-labeled
@@ -35,17 +35,22 @@ name: External PR review (AI, advisory only)
 #
 #  Requires repo secret ANTHROPIC_API_KEY (same secret issue-autopilot uses).
 #
-#  2026-12-06: every run since 2026-12-06 (and none since the last healthy
-#  skip on 2026-11-28) concluded startup_failure with zero jobs and no logs.
-#  The workflow file itself was unchanged since 2026-07-05. The floating
-#  @v1 tag on anthropics/claude-code-action is annotated and was retargeted
-#  to v1.0.296 on 2026-12-05. GitHub Actions can reject annotated-tag
-#  resolution at workflow load time, which matches this failure mode.
-#  Both actions are now SHA-pinned (the Claude pin matches the one already
-#  running green in chriswilliams-ai palette-curate / redteam-generate).
+#  2026-12-06 ROOT CAUSE of the startup_failure on every PR: GitHub now
+#  blocks `pull_request_target` on PUBLIC repos by default (default Actions
+#  event policy, enforced Dec 2, 2026; run annotation: "GitHub restricts
+#  `pull_request_target` on public repositories by default"). The SHA pins
+#  from #41 were not the cause but are kept. Rather than loosen that policy,
+#  this workflow now runs on `pull_request`:
+#    - the job is still skipped for owner/member/collaborator/Dependabot PRs;
+#    - on fork PRs GitHub withholds secrets and gives a read-only token, so
+#      the review step is skipped with a notice instead of failing the PR;
+#    - if ANTHROPIC_API_KEY is not set, same: notice and skip, never fail.
+#  To get AI reviews on fork PRs again, either add an Actions event policy
+#  that allows pull_request_target for this repo (Chris's call), or move to a
+#  pull_request + workflow_run two-stage design.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -61,14 +66,33 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1; base `main` only -- never the PR's head/fork, see above
+      - name: Skip when the review cannot run (fork PR or no API key)
+        id: gate
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$HAS_KEY" != "true" ] || [ "$IS_FORK" = "true" ]; then
+            echo "::notice::Advisory AI review skipped (fork PR: secrets withheld, or ANTHROPIC_API_KEY not set)."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1; base `main` only -- never the PR's head/fork, see above
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}  # base commit only, never the PR head/merge commit
 
       - name: Fetch PR diff as text (never checked out or executed)
+        if: steps.gate.outputs.run == 'true'
         run: gh pr diff "$PR_NUMBER" --repo "${{ github.repository }}" > pr.diff
 
-      - uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b  # v1.0.183, same pin as chriswilliams-ai
+      - if: steps.gate.outputs.run == 'true'
+        uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b  # v1.0.183, same pin as chriswilliams-ai
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
           claude_args: "--model claude-opus-4-8"
           prompt: |
             You are reviewing external contribution PR #${{ github.event.pull_request.number }}
