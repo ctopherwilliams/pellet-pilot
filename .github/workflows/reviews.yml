@@ -43,8 +43,11 @@ jobs:
 
       - name: workflow permissions (changed workflows)
         run: |
+          set -euo pipefail
           node .github/autopilot/test-workflow-permissions.mjs > /dev/null
-          grep -E '^\.github/workflows/.+\.ya?ml$' "$RUNNER_TEMP/changed.txt" | tr '\n' '\0' | xargs -0 node .github/autopilot/check-workflow-permissions.mjs
+          mapfile -t wf < <(grep -E '^\.github/workflows/.+\.ya?ml$' "$RUNNER_TEMP/changed.txt" || true)
+          if [ "${#wf[@]}" -eq 0 ]; then echo "no workflow changes"; exit 0; fi
+          node .github/autopilot/check-workflow-permissions.mjs "${wf[@]}"
 
       # Also flags untrusted ${{ github.event... }} values spliced into run:
       # scripts (expression injection) and shellchecks them.
