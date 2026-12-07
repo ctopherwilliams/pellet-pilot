@@ -14,7 +14,7 @@ echo "BASE=$base" >> "$GITHUB_ENV"
 git diff --name-only --diff-filter=ACMR "$base" HEAD > "$RUNNER_TEMP/changed.txt"
 echo "reviewing $(wc -l < "$RUNNER_TEMP/changed.txt") changed file(s) since ${base:0:12}"
 # Docs-only PRs still get the review jobs (they are required checks) but skip
-# the heavy steps: Semgrep, dependency audit, project tests.
+# the heavy steps: Semgrep and the dependency audit (project tests always run).
 docs_only=true
 if [ ! -s "$RUNNER_TEMP/changed.txt" ]; then
   docs_only=false
