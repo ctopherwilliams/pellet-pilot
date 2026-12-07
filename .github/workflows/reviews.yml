@@ -138,3 +138,18 @@ jobs:
       - name: project tests
         if: ${{ !cancelled() && hashFiles('.github/autopilot/tests.sh') != '' }}
         run: bash .github/autopilot/tests.sh
+
+  # Blocking AI review (Chris, 2026-12-06): an LLM reviews the diff for
+  # security and quality and submits APPROVE or REQUEST_CHANGES. Shared,
+  # tested workflow in ctopherwilliams/autopilot-workflows. Fails closed
+  # with no AI key. Reported as "ai review / verdict". Required only after
+  # a green run in this repo.
+  ai:
+    name: ai review
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ctopherwilliams/autopilot-workflows/.github/workflows/ai-review.yml@588457bbaa53ce905013f64f5a524fe32949cc7a
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
