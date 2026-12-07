@@ -29,7 +29,13 @@ concurrency:
 jobs:
   merge:
     name: merge when green
-    if: github.event.workflow_run.event == 'pull_request'
+    # Dispatched runs count on any non-default branch: a PR opened with
+    # GITHUB_TOKEN (open-pr.yml) starts no pull_request workflows, so the
+    # opener dispatches Reviews/CI instead. decide() still applies every rule.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+       github.event.workflow_run.head_branch != github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
