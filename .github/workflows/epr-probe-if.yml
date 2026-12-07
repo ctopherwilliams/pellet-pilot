@@ -1,0 +1,10 @@
+name: EPR probe if
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  review:
+    if: "github.actor != 'dependabot[bot]' && github.event.pull_request.author_association != 'OWNER' && github.event.pull_request.author_association != 'MEMBER' && github.event.pull_request.author_association != 'COLLABORATOR'"
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "if allowed this job to run"
