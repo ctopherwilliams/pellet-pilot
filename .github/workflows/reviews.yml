@@ -1,0 +1,140 @@
+name: Reviews
+
+# Two automated reviews on every pull request, required by the main ruleset
+# and by autopilot-merge.yml: "security review" and "code quality review".
+# Both review only what the PR changes (diff against the merge base), so
+# older code is judged when it is next touched. Free tools, no secrets.
+# The only PR code that runs is the project's own test suite, through
+# .github/autopilot/tests.sh where one exists, with a read-only token and no
+# secrets. tests.sh itself sits under .github/, so only a human can change it.
+#
+# workflow_dispatch: run on the default branch to prove the checks are green
+# there (it reviews the last commit), or on a bot branch whose PR was opened
+# with GITHUB_TOKEN, since those PRs trigger no pull_request workflows.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reviews-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEFAULT_BRANCH: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+
+jobs:
+  security:
+    name: security review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: what changed
+        run: bash .github/autopilot/changed.sh
+
+      - name: workflow permissions (changed workflows)
+        run: |
+          node .github/autopilot/test-workflow-permissions.mjs > /dev/null
+          grep -E '^\.github/workflows/.+\.ya?ml$' "$RUNNER_TEMP/changed.txt" | tr '\n' '\0' | xargs -0 node .github/autopilot/check-workflow-permissions.mjs
+
+      # Also flags untrusted ${{ github.event... }} values spliced into run:
+      # scripts (expression injection) and shellchecks them.
+      - name: actionlint (changed workflows)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mapfile -t wf < <(grep -E '^\.github/workflows/.+\.ya?ml$' "$RUNNER_TEMP/changed.txt" || true)
+          if [ "${#wf[@]}" -eq 0 ]; then echo "no workflow changes"; exit 0; fi
+          v=1.7.12
+          sum=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          curl -fsSL -o "$RUNNER_TEMP/al.tgz" "https://github.com/rhysd/actionlint/releases/download/v$v/actionlint_${v}_linux_amd64.tar.gz"
+          echo "$sum  $RUNNER_TEMP/al.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/al.tgz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color=false "${wf[@]}"
+
+      # Every commit the PR adds. gitleaks:allow comments are ignored, so a PR
+      # cannot wave its own secret through.
+      - name: secret scan on the diff (gitleaks)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          v=8.30.1
+          sum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -fsSL -o "$RUNNER_TEMP/gl.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_linux_x64.tar.gz"
+          echo "$sum  $RUNNER_TEMP/gl.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --ignore-gitleaks-allow \
+            --log-opts="$BASE..HEAD" --exit-code 1 .
+
+      # Semgrep CE, public registry rules, no login. Baseline mode: only
+      # findings this PR introduces, and each WARNING or ERROR one blocks.
+      # nosemgrep comments are ignored. detect-non-literal-regexp is excluded
+      # as a noisy ReDoS heuristic.
+      - name: changed-code SAST (Semgrep)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          pipx install --quiet semgrep==1.188.0
+          semgrep scan --metrics=off --disable-version-check --disable-nosem \
+            --config p/default --config p/github-actions --config p/terraform \
+            --severity ERROR --severity WARNING \
+            --exclude-rule javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp \
+            --baseline-commit "$BASE" --json --output "$RUNNER_TEMP/sg.json" . || true
+          node .github/autopilot/semgrep-report.mjs "$RUNNER_TEMP/sg.json"
+
+      # Dependency review for manifests the PR changes. GitHub's own
+      # dependency-review action needs Advanced Security on private repos.
+      - name: dependency review (changed lockfiles and requirements)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          rc=0
+          while IFS= read -r f; do
+            case "$f" in
+              package-lock.json|*/package-lock.json)
+                echo "npm audit: $f"
+                (cd "$(dirname "$f")" && npm audit --package-lock-only --audit-level=high) || rc=1 ;;
+              requirements*.txt|*/requirements*.txt)
+                echo "pip-audit: $f"
+                pipx run --quiet pip-audit==2.10.1 --progress-spinner off -r "$f" || rc=1 ;;
+            esac
+          done < "$RUNNER_TEMP/changed.txt"
+          exit "$rc"
+
+  quality:
+    name: code quality review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: what changed
+        run: bash .github/autopilot/changed.sh
+
+      - name: autopilot tooling tests
+        run: |
+          node .github/autopilot/test-decide.mjs > /dev/null
+          node .github/autopilot/test-workflow-permissions.mjs > /dev/null
+          echo "autopilot tests pass"
+
+      - name: lint the changed files
+        if: ${{ !cancelled() }}
+        run: bash .github/autopilot/lint-changed.sh
+
+      # Repo-specific tests, present only where they were verified green.
+      - name: project tests
+        if: ${{ !cancelled() && hashFiles('.github/autopilot/tests.sh') != '' }}
+        run: bash .github/autopilot/tests.sh

@@ -1,0 +1,110 @@
+name: Auto-merge
+
+# Merges a pull request the moment its checks pass, with no human in the
+# loop, unless .github/autopilot/decide.mjs says hold. It holds drafts, forks,
+# PRs with a do-not-merge / wip / hold label, PRs touching .github/ (the
+# workflows, this tooling, CODEOWNERS), and anything with a missing, skipped,
+# failed or running check. The required list is .github/autopilot/config.json.
+#
+# Kill switch: set the repository variable AUTOMERGE to "off".
+#
+# A merge made with GITHUB_TOKEN starts no push workflows, so any workflow in
+# config.json "postMerge" whose paths the PR touched is dispatched afterwards.
+
+on:
+  workflow_run:
+    workflows: ["Reviews", "Security"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  actions: write
+
+concurrency:
+  group: autopilot-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: merge when green
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The default branch, never the PR: this job holds a write token.
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: gather the facts
+        id: facts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+          AUTOMERGE: ${{ vars.AUTOMERGE }}
+        run: |
+          set -uo pipefail
+          jsonOr() { if [ -n "$1" ] && printf '%s' "$1" | jq empty >/dev/null 2>&1; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.state == "open")][0] // null' 2>/dev/null)
+          pr=$(jsonOr "$pr" null)
+          number=$(jq -r '.number // ""' <<<"$pr" 2>/dev/null || echo "")
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
+          if [ -z "$number" ]; then echo "no open pull request for $SHA"; exit 0; fi
+          # Full PR object: the list endpoint lacks mergeable_state.
+          full=$(gh api "repos/$REPO/pulls/$number" 2>/dev/null); pr=$(jsonOr "$full" "$pr")
+          checks=$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs" --jq '.check_runs[] | {name, status, conclusion}' 2>/dev/null | jq -sc '.' 2>/dev/null)
+          checks=$(jsonOr "$checks" '[]')
+          files=$(gh api --paginate "repos/$REPO/pulls/$number/files" --jq '.[].filename' 2>/dev/null | jq -Rsc 'split("\n") | map(select(length > 0))' 2>/dev/null)
+          files=$(jsonOr "$files" null)
+          printf '%s' "$files" > /tmp/files.json
+          required=$(jq -c '.required' .github/autopilot/config.json 2>/dev/null); required=$(jsonOr "$required" '[]')
+          enabled=true; [ "${AUTOMERGE:-on}" = "off" ] && enabled=false
+          jq -nc --argjson pr "$pr" --argjson checks "$checks" --argjson changed "$files" --argjson required "$required" \
+                 --argjson enabled "$enabled" --arg repo "$REPO" --arg sha "$SHA" \
+                 '{pr: $pr, checks: $checks, changedFiles: $changed, required: $required, enabled: $enabled, repo: $repo, sha: $sha}' > /tmp/facts.json
+          echo "pr #$number, $(jq length <<<"$checks") check(s), enabled=$enabled"
+
+      - name: decide
+        id: decide
+        if: steps.facts.outputs.number != ''
+        continue-on-error: true
+        run: node .github/autopilot/decide.mjs < /tmp/facts.json
+
+      - name: merge
+        id: merged
+        if: steps.decide.outputs.merge == 'true' && steps.facts.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          NUMBER: ${{ steps.facts.outputs.number }}
+          REASON: ${{ steps.decide.outputs.reason }}
+        run: |
+          set -uo pipefail
+          echo "merging #$NUMBER at $SHA: $REASON"
+          if gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"; then
+            echo "landed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::not merged (branch moved or GitHub refused); a later run will retry"
+            echo "landed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: dispatch post-merge workflows
+        if: steps.merged.outputs.landed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync(".github/autopilot/config.json", "utf8"));
+            const files = JSON.parse(fs.readFileSync("/tmp/files.json", "utf8")) || [];
+            const hit = (p, f) => (p.endsWith("/**") ? f.startsWith(p.slice(0, -2)) : f === p);
+            for (const w of cfg.postMerge || []) if (files.some((f) => w.paths.some((p) => hit(p, f)))) console.log(w.workflow);
+          ' | while IFS= read -r wf; do
+            echo "dispatching $wf on $DEFAULT_BRANCH"
+            gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
+          done
