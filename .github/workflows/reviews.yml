@@ -151,7 +151,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: ctopherwilliams/autopilot-workflows/.github/workflows/ai-review.yml@ad2389d06996ed782abccd6b2b053b5ad8fe64fd
+    uses: ctopherwilliams/autopilot-workflows/.github/workflows/ai-review.yml@c9e42b7e3fe8465ef968fa47b33428f784493d27
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
