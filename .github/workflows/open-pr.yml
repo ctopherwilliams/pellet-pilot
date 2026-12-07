@@ -1,0 +1,30 @@
+name: Open a pull request
+
+# Single-contributor flow (Chris, 2026-12-06): git push origin my-branch is
+# enough. This opens the PR; the reviews and the AI review run on it, and
+# Auto-merge takes it when they are green. Skips the default branch, bot/,
+# data/, agent/ branches (they have their own flow), dependabot and renovate
+# branches (they open their own PRs), and anything marked wip/draft/hold.
+on:
+  push:
+    branches-ignore:
+      - main
+      - master
+      - "bot/**"
+      - "data/**"
+      - "agent/**"
+      - "dependabot/**"
+      - "renovate/**"
+
+permissions:
+  contents: read
+
+jobs:
+  open:
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
+    uses: ctopherwilliams/autopilot-workflows/.github/workflows/open-pr.yml@4dbcfcaec51d156f965665196f25d4380cd5f3cb
+    with:
+      review-workflows: reviews.yml security.yml

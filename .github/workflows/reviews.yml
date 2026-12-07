@@ -82,6 +82,7 @@ jobs:
       - name: changed-code SAST (Semgrep)
         if: ${{ !cancelled() }}
         run: |
+          if [ "${DOCS_ONLY:-false}" = "true" ]; then echo "docs-only change, skipping this step"; exit 0; fi
           set -euo pipefail
           pipx install --quiet semgrep==1.188.0
           semgrep scan --metrics=off --disable-version-check --disable-nosem \
@@ -96,6 +97,7 @@ jobs:
       - name: dependency review (changed lockfiles and requirements)
         if: ${{ !cancelled() }}
         run: |
+          if [ "${DOCS_ONLY:-false}" = "true" ]; then echo "docs-only change, skipping this step"; exit 0; fi
           set -euo pipefail
           rc=0
           while IFS= read -r f; do
@@ -149,7 +151,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: ctopherwilliams/autopilot-workflows/.github/workflows/ai-review.yml@588457bbaa53ce905013f64f5a524fe32949cc7a
+    uses: ctopherwilliams/autopilot-workflows/.github/workflows/ai-review.yml@c9e42b7e3fe8465ef968fa47b33428f784493d27
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
