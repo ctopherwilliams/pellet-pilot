@@ -526,3 +526,5 @@ Built on protocol research from the Home Assistant Traeger integration community
 ## 📄 License
 
 [MIT](LICENSE) © 2026 ctopherwilliams. Not affiliated with Traeger Inc.
+
+<!-- autopilot check: External PR review runs on pull_request (2026-12-06) -->
