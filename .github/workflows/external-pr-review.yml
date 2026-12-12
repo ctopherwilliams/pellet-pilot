@@ -89,7 +89,7 @@ jobs:
         run: gh pr diff "$PR_NUMBER" --repo "${{ github.repository }}" > pr.diff
 
       - if: steps.gate.outputs.run == 'true'
-        uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b  # v1.0.183, same pin as chriswilliams-ai
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f  # v1.0.183, same pin as chriswilliams-ai
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ github.token }}
